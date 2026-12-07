@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -56,7 +56,7 @@ const DEFAULT_AREAS = [
   ['suess', 'Süßes und Knabbereien', 'rosa', 'schokolade keks chips gummibarchen bonbon praline nusse erdnuss salzstangen knabber'],
   ['getraenke', 'Getränke', 'petrol', 'wasser sprudel saft cola limo bier wein sekt prosecco schorle getrank'],
   ['drogerie', 'Drogerie und Haushalt', 'violett', 'spulmittel waschmittel klopapier toilettenpapier kuchenrolle zahnpasta zahnburste shampoo duschgel seife deo taschentuch tempo mullbeutel alufolie frischhaltefolie schwamm reiniger putzmittel spulmaschine tabs batterie watte pflaster rasier sonnencreme handcreme weichspuler'],
-  ['tier', 'Für Lina', 'orange', 'hund futter leckerli kauknochen kotbeutel'],
+  ['tier', 'Für Lina', 'orange', 'hund hundefutter hundesnack hundeleckerli futter leckerli kauknochen kaustange kaurolle knabberstange good boy dentastix kotbeutel'],
   ['tk', 'Tiefkühl', 'blau', 'tiefkuhl =tk pizza =eis pommes fischstabchen eiswurfel kroketten rahmspinat'],
   ['sonst', 'Sonstiges', 'grau', '']
 ].map(([id, name, color, words]) => ({ id, name, color, words }));
@@ -114,6 +114,7 @@ function guessArea(name, doc = view) {
     const hit = x.whole ? words.includes(x.w) : k.includes(x.w);
     if (hit && (!best || x.w.length > best.w.length)) best = x;
   }
+  if (/\bhund|good boy|leckerli|kau(knochen|stange|rolle)|knabberstange|dentastix/.test(k)) best = { area: 'tier' }; // Hundesnacks gehören zu Lina, auch mit „Hähnchen“ im Namen
   const id = best ? best.area : 'sonst';
   return doc.areas.some(a => a.id === id) ? id : 'sonst';
 }
@@ -481,7 +482,7 @@ function vList(id, edit) {
   return `<div class="screen">
     <header class="top">${topBar('#/', 'Übersicht', edit ? `<a class="textbtn strong" href="#/liste/${esc(id)}">Fertig</a>` : `<a class="iconbtn" href="#/liste/${esc(id)}/bearbeiten" aria-label="Bearbeiten">${I.pen}</a>`)}
       <div class="titlerow"><h1>${esc(l.name)}</h1><span class="count">${open.length ? open.length + ' offen' : ''}</span></div>
-      ${edit ? '<p class="sub" style="margin:0">Artikel antippen, um Menge, Bereich oder Liste zu ändern.</p>' : `<form class="addform" data-act="add"><label class="sr" for="addinput">Artikel eintragen</label>${I.plus}<input id="addinput" enterkeyhint="done" autocomplete="off" autocorrect="on" placeholder="Was fehlt? z. B. 2 Milch" value="${esc(addText)}"></form>
+      ${edit ? '<p class="sub" style="margin:0">Artikel antippen, um Menge, Bereich oder Liste zu ändern. Tipp: In der normalen Liste geht das auch mit langem Drücken.</p>' : `<form class="addform" data-act="add"><label class="sr" for="addinput">Artikel eintragen</label>${I.plus}<input id="addinput" enterkeyhint="done" autocomplete="off" autocorrect="on" placeholder="Was fehlt? z. B. 2 Milch" value="${esc(addText)}"></form>
       <div class="chips" id="chips">${chipsHtml(id)}</div>`}
     </header>
     <main class="content list">${body}${edit ? '' : doneHtml}
@@ -491,9 +492,9 @@ function vList(id, edit) {
   </div>`;
 }
 
-let delAsk = null;
+let delAsk = null, itemBack = '';
 function vItem(id) {
-  const it = view.items[id], back = `#/liste/${esc(it.list)}/bearbeiten`;
+  const it = view.items[id], back = itemBack || `#/liste/${esc(it.list)}/bearbeiten`;
   return `<div class="screen">
     <header class="top">${topBar(back, 'Liste')}<h1>${esc(it.name)}</h1></header>
     <main class="content">
@@ -687,7 +688,7 @@ document.addEventListener('click', async e => {
     case 'setItemList': commit({ t: 'set', id, patch: { list: b.dataset.list } }); break;
     case 'delAsk': delAsk = id; render(); break;
     case 'delNo': delAsk = null; render(); break;
-    case 'delYes': { const l = view.items[id].list; delAsk = null; commit({ t: 'del', id }, true); location.hash = '#/liste/' + encodeURIComponent(l) + '/bearbeiten'; break; }
+    case 'delYes': { const l = view.items[id].list; delAsk = null; commit({ t: 'del', id }, true); location.hash = itemBack || '#/liste/' + encodeURIComponent(l) + '/bearbeiten'; break; }
     case 'moveList': commit({ t: 'moveList', id, dir: +b.dataset.dir }); break;
     case 'listColor': commit({ t: 'setList', id, patch: { color: b.dataset.color } }); break;
     case 'listDel': listDel = id; render(); break;
@@ -736,6 +737,19 @@ document.addEventListener('submit', async e => {
   }
 });
 
+/* Lange drücken auf einen Artikel: Bereich, Menge, Liste ändern */
+let lp = null, lpFired = false;
+document.addEventListener('touchstart', e => {
+  const b = e.target.closest('.row.item[data-act="toggle"]'); if (!b) return;
+  lpFired = false; clearTimeout(lp);
+  const id = b.dataset.id, y0 = e.touches[0].clientY;
+  lp = setTimeout(() => { lpFired = true; setTimeout(() => { lpFired = false; }, 700); if (navigator.vibrate) navigator.vibrate(10); itemBack = location.hash; location.hash = '#/artikel/' + encodeURIComponent(id); }, 550);
+  b.addEventListener('touchmove', function mv(ev) { if (Math.abs(ev.touches[0].clientY - y0) > 8) { clearTimeout(lp); b.removeEventListener('touchmove', mv); } }, { passive: true });
+}, { passive: true });
+['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, () => clearTimeout(lp), { passive: true }));
+document.addEventListener('click', e => { if (lpFired) { lpFired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('contextmenu', e => { if (e.target.closest('.row.item')) e.preventDefault(); });
+
 /* ---------- Start ---------- */
 async function checkUpdate() {
   try {
@@ -757,7 +771,7 @@ async function boot() {
   render();
   sync(); checkUpdate();
 }
-window.addEventListener('hashchange', () => { delAsk = null; listDel = null; areaDel = null; if (route().v !== 'list') addText = ''; render(); });
+window.addEventListener('hashchange', () => { if (route().v === 'list') itemBack = ''; delAsk = null; listDel = null; areaDel = null; if (route().v !== 'list') addText = ''; render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); const r = route(); if (r.v === 'list' && !r.edit) wakeLock(true); } });
 window.addEventListener('online', () => sync());
 setInterval(() => { if (document.visibilityState === 'visible' && connected() && !typing()) sync(); }, 20000);
