@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -318,7 +318,7 @@ async function sync(manual) {
         if (!store.pending.length) break;
       }
       store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
-      if (wroteData || !lsGet('offenOk', false)) { await writeOpenList().catch(() => {}); }
+      if (wroteData || !lsGet('offenOk2', false)) { await writeOpenList().catch(() => {}); }
       await processInbox().catch(e => console.warn('Eingang', e));
     } catch (e) {
       store.status = navigator.onLine === false ? 'offline' : 'err';
@@ -360,12 +360,25 @@ async function dbxText(path) {
 async function dbxApiRaw(ep, body) {
   return fetch('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
+const OPEN_DIR = '/einkauf-offen';
+const fileSafe = t => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 async function writeOpenList() {
   const lines = itemsOf(mainList().id).open.map(itemLine);
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: OPEN_FILE, mode: 'overwrite', mute: true }) },
     body: new Blob([lines.join('\n') || ''], { type: 'application/octet-stream' }) });
-  if (r.ok) lsSet('offenOk', true);
+  // Für die Watch: je offener Artikel eine leere Datei im Ordner /einkauf-offen – der Kurzbefehl liest nur die Dateinamen (JSON von einer festen Adresse)
+  const want = [...new Set(lines.map(fileSafe).filter(Boolean))];
+  const lr = await dbxApiRaw('files/list_folder', { path: OPEN_DIR });
+  const have = lr.ok ? ((await lr.json()).entries || []).filter(e => e['.tag'] === 'file') : [];
+  const haveNames = new Set(have.map(e => e.name));
+  for (const e of have) if (!want.includes(e.name)) await dbxApiRaw('files/delete_v2', { path: e.path_lower });
+  for (const n of want) if (!haveNames.has(n)) {
+    await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: OPEN_DIR + '/' + n, mode: 'overwrite', mute: true }) },
+      body: new Blob([''], { type: 'application/octet-stream' }) });
+  }
+  if (r.ok) lsSet('offenOk2', true);
 }
 let inboxAt = 0;
 async function processInbox() {
@@ -384,7 +397,7 @@ async function processInbox() {
     if (/^abgehakt/i.test(f.name)) {
       const open = itemsOf(mainList().id).open;
       text.split(/\n+/).map(s => s.trim()).filter(Boolean).forEach(line => {
-        const it = open.find(x => !x._used && (itemLine(x) === line || norm(itemLine(x)) === norm(line) || norm(x.name) === norm(line)));
+        const it = open.find(x => !x._used && (itemLine(x) === line || norm(itemLine(x)) === norm(line) || norm(x.name) === norm(line) || fileSafe(itemLine(x)) === line));
         if (it) { it._used = true; commit({ t: 'check', id: it.id, on: true, by: 'Watch' }, true); m++; }
       });
     } else {
