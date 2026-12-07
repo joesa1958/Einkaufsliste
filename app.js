@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -596,27 +596,18 @@ function vSiri() {
   return `<div class="screen">
     <header class="top">${topBar('#/einstellungen', 'Einstellungen')}<h1>Siri und Watch</h1></header>
     <main class="content">
-      <div class="card"><div class="para">Zwei Kurzbefehle in der App <b>Kurzbefehle</b> auf dem iPhone. Sie laufen auch auf der Apple Watch. Einmal anlegen, dann mit AirDrop auf Annes iPhone schicken.</div>
-        <div class="para">Beide brauchen den <b>Schlüssel</b> dieses iPhones für eure Dropbox. Er gibt nur Zugriff auf den App-Ordner „Wohnmobil-Checkliste“. Nicht weitergeben.</div>
-        <div class="btnrow"><button class="primary" data-act="copyKey">Schlüssel kopieren</button></div></div>
-      <section class="group"><div class="grouphead"><span class="grouptitle">1 · „Einkauf“ – eintragen per Siri</span></div>
-        <div class="card"><ol class="steps">
-          ${step(1, '<b>Nach Eingabe fragen</b> (Text), Frage: <i>Was fehlt?</i>')}
-          ${step(2, '<b>Inhalte von URL abrufen</b>: <code>https://api.dropboxapi.com/oauth2/token</code>, Methode POST, Haupttext „Formular“ mit drei Feldern: <code>grant_type</code> = <code>refresh_token</code>, <code>refresh_token</code> = der Schlüssel, <code>client_id</code> = <code>' + DROPBOX_APP_KEY + '</code>')}
-          ${step(3, '<b>Wörterbuchwert abrufen</b>: Schlüssel <code>access_token</code>')}
-          ${step(4, '<b>Inhalte von URL abrufen</b>: <code>https://content.dropboxapi.com/2/files/upload</code>, Methode POST. Header: <code>Authorization</code> = <code>Bearer </code> + Wörterbuchwert; <code>Dropbox-API-Arg</code> = <code>{"path":"/einkauf-eingang/siri.txt","mode":"add","autorename":true}</code>; <code>Content-Type</code> = <code>application/octet-stream</code>. Haupttext „Datei“: die Eingabe aus Schritt 1')}
-          ${step(5, '<b>Text sprechen</b> oder <b>Benachrichtigung zeigen</b>: <i>Steht drauf.</i>')}
-        </ol><p class="hint" style="padding:0 14px 12px">Kurzbefehl „Einkauf“ nennen. Dann: „Hey Siri, Einkauf“ – „Milch, Butter und zwei Gurken“.</p></div>
-      </section>
-      <section class="group"><div class="grouphead"><span class="grouptitle">2 · „Einkauf abhaken“ – für die Watch</span></div>
-        <div class="card"><ol class="steps">
-          ${step(1, 'Schritte 2 und 3 wie oben (Schlüssel holen)')}
-          ${step(2, '<b>Inhalte von URL abrufen</b>: <code>https://content.dropboxapi.com/2/files/download</code>, POST, Header <code>Authorization</code> wie oben und <code>Dropbox-API-Arg</code> = <code>{"path":"/einkauf-offen.txt"}</code>')}
-          ${step(3, '<b>Text teilen</b>: bei Zeilenumbrüchen')}
-          ${step(4, '<b>Aus Liste auswählen</b>, „Mehrere auswählen“ an')}
-          ${step(5, '<b>Text kombinieren</b>: mit Zeilenumbrüchen')}
-          ${step(6, 'Hochladen wie Schritt 4 oben, aber Pfad <code>/einkauf-eingang/abgehakt.txt</code>; Haupttext „Datei“ = kombinierter Text')}
-        </ol><p class="hint" style="padding:0 14px 12px">In den Details des Kurzbefehls „Auf Apple Watch anzeigen“ einschalten. Die Watch zeigt die offenen Artikel der Hauptliste in Laden-Reihenfolge; ausgewählte gelten als im Wagen.</p></div>
+      <div class="card"><div class="para">Zwei fertige Kurzbefehle liegen in eurer Dropbox: <b>„Einkauf“</b> (eintragen per Siri) und <b>„Einkauf abhaken“</b> (für die Apple Watch).</div>
+        <ol class="steps">
+          ${step(1, 'Hier auf <b>Schlüssel kopieren</b> tippen.')}
+          ${step(2, 'Die <b>Dropbox-App</b> öffnen: Apps › Wohnmobil-Checkliste › <b>kurzbefehle</b>.')}
+          ${step(3, '<b>Einkauf.shortcut</b> antippen, Teilen › <b>Kurzbefehle</b>. Bei der Frage nach dem Schlüssel einfügen, dann „Kurzbefehl hinzufügen“.')}
+          ${step(4, 'Dasselbe mit <b>Einkauf abhaken.shortcut</b>.')}
+        </ol>
+        <div class="btnrow"><button class="primary" data-act="copyKey">Schlüssel kopieren</button></div>
+        <p class="hint" style="padding:0 14px 12px">Der Schlüssel gibt nur Zugriff auf den App-Ordner „Wohnmobil-Checkliste“ in eurer Dropbox. Nicht weitergeben.</p></div>
+      <section class="group"><div class="grouphead"><span class="grouptitle">So geht es</span></div>
+        <div class="card"><div class="para"><b>„Hey Siri, Einkauf“</b> – dann sagen, was fehlt, z. B. „Milch, Butter und zwei Gurken“. Landet in der Liste „${esc(mainList().name)}“.</div>
+        <div class="para" style="padding-top:0"><b>Watch:</b> Kurzbefehl „Einkauf abhaken“ antippen, die Artikel im Wagen auswählen, „Fertig“.</div></div>
       </section>
       <p class="hint">Die App holt neue Einträge bei jedem Abgleich ab (beim Öffnen und alle 20 Sekunden).</p>
     </main>
