@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -445,7 +445,9 @@ function vHome() {
         ${mi.done.length ? `<span class="mlast">${mi.done.length} im Wagen</span>` : ''}
       </a>
       <section class="group"><div class="grouphead"><span class="grouptitle">Weitere Läden</span></div>
-        ${others.length ? `<div class="card">${others.map(l => { const x = itemsOf(l.id); return `<a class="row" href="#/liste/${esc(l.id)}">${dotIcon(l.color)}<span class="label listname">${esc(l.name)}</span><span class="liststat">${x.open.length || 'leer'}</span><span class="chev">${I.chev}</span></a>`; }).join('')}</div>` : ''}
+        ${others.length ? `<div class="shopgrid">${others.map(l => { const x = itemsOf(l.id), c = color(l.color); return `<a class="maincard small" href="#/liste/${esc(l.id)}" style="--mbg:${c[0]};--mfg:${c[1]};--mdk:${c[2]}">
+          <span class="mtop"><span class="mname">${esc(l.name)}</span><span class="mcount">${x.open.length ? x.open.length + ' offen' : 'leer'}</span></span>
+          ${x.open.length ? `<span class="mprev">${esc(x.open.slice(0, 4).map(y => y.name).join(', '))}${x.open.length > 4 ? ' …' : ''}</span>` : ''}</a>`; }).join('')}</div>` : ''}
         <button class="dashed" data-act="newList">${I.plus} Neue Liste</button>
       </section>
       <a class="sirihint" href="#/siri">${I.mic}<span><b>„Hey Siri, Einkaufszettel“</b> – dann sagen, was fehlt. Abhaken geht auch auf der Watch. <u>Einrichten</u></span></a>

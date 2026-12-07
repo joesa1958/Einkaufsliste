@@ -151,3 +151,9 @@ h1 { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 700; letter-spac
 .draghandle { flex: none; width: 40px; height: 44px; display: grid; place-items: center; color: var(--muted, #8a8a85); touch-action: none; cursor: grab; }
 .card > .catitem:first-child > .erow { border-top: 0; }
 [data-order="lists"] { display: flex; flex-direction: column; gap: inherit; }
+
+.shopgrid { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.maincard.small { gap: 6px; padding: 12px 14px; border-radius: 14px; }
+.maincard.small .mname { font-size: 18px; }
+.maincard.small .mcount { font-size: 13px; padding: 3px 9px; }
+.maincard.small .mprev { font-size: 14px; }
