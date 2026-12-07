@@ -50,18 +50,20 @@ plistlib.dump(wf(acts, 463140863, 59446), open(sys.argv[1] + '/Einkauf-unsignier
 
 # 2) Einkauf abhaken
 acts, A = token_actions(); A_ref[0] = A
-D, S, C, J, X, L, LK = U(), U(), U(), U(), U(), U(), U()
+D, S, C, J, X, L, LK, RS, NM, G = U(), U(), U(), U(), U(), U(), U(), U(), U(), U()
 arg = urllib.parse.quote('{"path":"/einkauf-offen.txt"}', safe='')
 acts += [
     act('downloadurl', {'UUID': L, 'WFURL': 'https://api.dropboxapi.com/2/files/list_folder', 'WFHTTPMethod': 'POST', 'WFHTTPBodyType': 'JSON',
         'WFHTTPHeaders': dictv([('Authorization', ['Bearer ', out(A, 'Wörterbuchwert')])]),
         'WFJSONValues': dictv([('path', '/einkauf-offen')])}),
     act('getvalueforkey', {'UUID': LK, 'WFDictionaryKey': 'entries', 'WFInput': var(out(L, 'Inhalte der URL'))}),
-    act('getvalueforkey', {'UUID': S, 'WFDictionaryKey': 'name', 'WFInput': var(out(LK, 'Wörterbuchwert'))}),
-    act('choosefromlist', {'UUID': C, 'WFInput': var(out(S, 'Wörterbuchwert')), 'WFChooseFromListActionPrompt': 'Was liegt im Wagen?', 'WFChooseFromListActionSelectMultiple': True}),
+    act('repeat.each', {'UUID': RS, 'GroupingIdentifier': G, 'WFControlFlowMode': 0, 'WFInput': var(out(LK, 'Wörterbuchwert'))}),
+    act('getvalueforkey', {'UUID': NM, 'WFDictionaryKey': 'name', 'WFInput': var({'Type': 'Variable', 'VariableName': 'Repeat Item'})}),
+    act('repeat.each', {'UUID': S, 'GroupingIdentifier': G, 'WFControlFlowMode': 2}),
+    act('choosefromlist', {'UUID': C, 'WFInput': var(out(S, 'Wiederholungsergebnisse')), 'WFChooseFromListActionPrompt': 'Was liegt im Wagen?', 'WFChooseFromListActionSelectMultiple': True}),
     act('text.combine', {'UUID': J, 'WFTextSeparator': 'New Lines', 'text': var(out(C, 'Ausgewähltes Objekt'))}),
     upload('/einkauf-eingang/abgehakt.txt', J, 'Kombinierter Text'),
     act('showresult', {'Text': tok(['Im Wagen: ', out(J, 'Kombinierter Text')])}),
 ]
-plistlib.dump(wf(acts, 4282601983, 59511), open(sys.argv[1] + '/Einkauf-abhaken-2-unsigniert.shortcut', 'wb'), fmt=plistlib.FMT_BINARY)
+plistlib.dump(wf(acts, 4282601983, 59511), open(sys.argv[1] + '/Einkauf-abhaken-3-unsigniert.shortcut', 'wb'), fmt=plistlib.FMT_BINARY)
 print('ok')
