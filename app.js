@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -504,7 +504,8 @@ function vItem(id) {
       </div>
       <section class="group"><div class="grouphead"><span class="grouptitle">Bereich im Laden</span></div>
         <div class="pickgrid">${view.areas.map(a => `<button class="pick ${area(it.area).id === a.id ? 'on' : ''}" data-act="setArea" data-id="${esc(id)}" data-area="${esc(a.id)}"><span class="adot" style="background:${color(a.color)[1]}"></span>${esc(a.name)}</button>`).join('')}</div>
-        <p class="hint">Die App merkt sich das: „${esc(it.name)}“ landet künftig immer hier.</p>
+        <form class="addform plain" data-act="addAreaFor" data-id="${esc(id)}" style="margin-top:10px"><label class="sr" for="newarea">Neuer Bereich</label>${I.plus}<input id="newarea" placeholder="Neuer Bereich, z. B. Fertiggerichte" autocomplete="off" enterkeyhint="done"></form>
+        <p class="hint">Die App merkt sich das: „${esc(it.name)}“ landet künftig immer hier. Wo ein neuer Bereich im Laden liegt, stellst du unter „Bereiche und Reihenfolge im Laden“ ein.</p>
       </section>
       ${view.lists.length > 1 ? `<section class="group"><div class="grouphead"><span class="grouptitle">Liste</span></div>
         <div class="pickgrid">${view.lists.map(l => `<button class="pick ${it.list === l.id ? 'on' : ''}" data-act="setItemList" data-id="${esc(id)}" data-list="${esc(l.id)}"><span class="adot" style="background:${color(l.color)[1]}"></span>${esc(l.name)}</button>`).join('')}</div></section>` : ''}
@@ -671,7 +672,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
   if (a === 'login') { if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment …'); } return; }
-  if (['code', 'add', 'addArea'].includes(a) || b.tagName === 'INPUT' || b.tagName === 'FORM') return;
+  if (['code', 'add', 'addArea', 'addAreaFor'].includes(a) || b.tagName === 'INPUT' || b.tagName === 'FORM') return;
   e.preventDefault();
   switch (a) {
     case 'refresh': sync(true); break;
@@ -730,6 +731,14 @@ document.addEventListener('submit', async e => {
   if (a === 'addArea') {
     const v = f.querySelector('input').value.trim(); if (!v) return;
     commit({ t: 'addArea', id: norm(v).replace(/[^a-z0-9]+/g, '-') + '-' + uid().slice(-4), name: v, color: 'grau' }); return;
+  }
+  if (a === 'addAreaFor') {
+    const v = f.querySelector('input').value.trim(), iid = f.dataset.id; if (!v || !view.items[iid]) return;
+    const ex = view.areas.find(x => norm(x.name) === norm(v));
+    const aid = ex ? ex.id : norm(v).replace(/[^a-z0-9]+/g, '-') + '-' + uid().slice(-4);
+    if (!ex) commit({ t: 'addArea', id: aid, name: v, color: 'grau' });
+    commit({ t: 'set', id: iid, patch: { area: aid } });
+    toast(`„${view.items[iid].name}“ → ${v}`); return;
   }
   if (a === 'code') {
     const v = f.querySelector('input').value; if (!v.trim()) return;
