@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -438,7 +438,7 @@ function vHome() {
   return `<div class="screen">
     <header class="top">${topBar('', '', `<a class="iconbtn" href="#/listen" aria-label="Listen bearbeiten">${I.pen}</a>`)}<h1>Einkauf</h1></header>
     <main class="content">
-      <a class="maincard" href="#/liste/${esc(m.id)}">
+      <a class="maincard" href="#/liste/${esc(m.id)}" style="--mbg:${color(m.color)[0]};--mfg:${color(m.color)[1]};--mdk:${color(m.color)[2]}">
         <span class="mtop"><span class="mname">${esc(m.name)}</span><span class="mcount">${mi.open.length ? mi.open.length + ' offen' : 'alles da'}</span></span>
         ${mi.open.length ? `<span class="mprev">${esc(mi.open.slice(0, 8).map(x => x.name).join(', '))}${mi.open.length > 8 ? ' …' : ''}</span>` : '<span class="mprev">Nichts auf der Liste. Antippen und eintragen.</span>'}
         ${latest ? `<span class="mlast">Zuletzt${latest.by ? ': ' + esc(latest.by) + ' hat' : ':'} „${esc(latest.name)}“ eingetragen · ${fmtTime(latest.added)}</span>` : ''}
