@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -429,7 +429,7 @@ function vHome() {
         ${others.length ? `<div class="card">${others.map(l => { const x = itemsOf(l.id); return `<a class="row" href="#/liste/${esc(l.id)}">${dotIcon(l.color)}<span class="label listname">${esc(l.name)}</span><span class="liststat">${x.open.length || 'leer'}</span><span class="chev">${I.chev}</span></a>`; }).join('')}</div>` : ''}
         <button class="dashed" data-act="newList">${I.plus} Neue Liste</button>
       </section>
-      <a class="sirihint" href="#/siri">${I.mic}<span><b>„Hey Siri, Einkauf“</b> – dann sagen, was fehlt. Abhaken geht auch auf der Watch. <u>Einrichten</u></span></a>
+      <a class="sirihint" href="#/siri">${I.mic}<span><b>„Hey Siri, Einkaufszettel“</b> – dann sagen, was fehlt. Abhaken geht auch auf der Watch. <u>Einrichten</u></span></a>
     </main>
     ${foot()}
   </div>`;
@@ -596,7 +596,7 @@ function vSiri() {
   return `<div class="screen">
     <header class="top">${topBar('#/einstellungen', 'Einstellungen')}<h1>Siri und Watch</h1></header>
     <main class="content">
-      <div class="card"><div class="para">Zwei fertige Kurzbefehle liegen in eurer Dropbox: <b>„Einkauf“</b> (eintragen per Siri) und <b>„Einkauf abhaken“</b> (für die Apple Watch).</div>
+      <div class="card"><div class="para">Zwei fertige Kurzbefehle liegen in eurer Dropbox: <b>„Einkauf“</b> (eintragen per Siri, nach dem Hinzufügen in <b>„Einkaufszettel“</b> umbenennen, damit Siri nicht die Erinnerungen nimmt) und <b>„Einkauf abhaken“</b> (für die Apple Watch).</div>
         <ol class="steps">
           ${step(1, 'Hier auf <b>Schlüssel kopieren</b> tippen.')}
           ${step(2, 'Die <b>Dropbox-App</b> öffnen: Apps › Wohnmobil-Checkliste › <b>kurzbefehle</b>.')}
@@ -606,7 +606,7 @@ function vSiri() {
         <div class="btnrow"><button class="primary" data-act="copyKey">Schlüssel kopieren</button></div>
         <p class="hint" style="padding:0 14px 12px">Der Schlüssel gibt nur Zugriff auf den App-Ordner „Wohnmobil-Checkliste“ in eurer Dropbox. Nicht weitergeben.</p></div>
       <section class="group"><div class="grouphead"><span class="grouptitle">So geht es</span></div>
-        <div class="card"><div class="para"><b>„Hey Siri, Einkauf“</b> – dann sagen, was fehlt, z. B. „Milch, Butter und zwei Gurken“. Landet in der Liste „${esc(mainList().name)}“.</div>
+        <div class="card"><div class="para"><b>„Hey Siri, Einkaufszettel“</b> – dann sagen, was fehlt, z. B. „Milch, Butter und zwei Gurken“. Landet in der Liste „${esc(mainList().name)}“.</div>
         <div class="para" style="padding-top:0"><b>Watch:</b> Kurzbefehl „Einkauf abhaken“ antippen, die Artikel im Wagen auswählen, „Fertig“.</div></div>
       </section>
       <p class="hint">Die App holt neue Einträge bei jedem Abgleich ab (beim Öffnen und alle 20 Sekunden).</p>
