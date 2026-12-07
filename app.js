@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -24,6 +24,7 @@ const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ
 
 /* ---------- Symbole ---------- */
 const I = {
+  grip: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   back: '<svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   chev: '<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1.5 1.5 6.5 7l-5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pen: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -140,6 +141,10 @@ function applyOp(doc, op) {
     case 'addList': if (!doc.lists.some(l => l.id === op.id)) doc.lists.push({ id: op.id, name: op.name, color: op.color }); break;
     case 'setList': { const l = doc.lists.find(x => x.id === op.id); if (l) Object.assign(l, op.patch); break; }
     case 'delList': { const l = doc.lists.find(x => x.id === op.id); if (!l || l.main) break; doc.lists = doc.lists.filter(x => x.id !== op.id); Object.values(doc.items).forEach(it => { if (it.list === op.id) delete doc.items[it.id]; }); break; }
+    case 'orderLists': case 'orderAreas': {
+      const k = op.t === 'orderLists' ? 'lists' : 'areas', by = Object.fromEntries(doc[k].map(x => [x.id, x]));
+      doc[k] = [...op.ids.filter(id => by[id]).map(id => by[id]), ...doc[k].filter(x => !op.ids.includes(x.id))]; break;
+    }
     case 'moveList': case 'moveArea': {
       const arr = op.t === 'moveList' ? doc.lists : doc.areas;
       const i = arr.findIndex(x => x.id === op.id), j = i + op.dir;
@@ -523,15 +528,14 @@ function vLists() {
   return `<div class="screen">
     <header class="top">${topBar('#/', 'Übersicht')}<h1>Listen</h1></header>
     <main class="content">
-      ${view.lists.map((l, i) => `<div class="card">
+      <div data-order="lists">${view.lists.map((l, i) => `<div class="card catitem" data-id="${esc(l.id)}">
         <div class="erow">${dotIcon(l.color)}<input class="catinput" data-act="listName" data-id="${esc(l.id)}" value="${esc(l.name)}" aria-label="Name der Liste">
-          <button class="iconbtn small" data-act="moveList" data-id="${esc(l.id)}" data-dir="-1" aria-label="Nach oben" ${i === 0 ? 'disabled' : ''}>${I.up}</button>
-          <button class="iconbtn small" data-act="moveList" data-id="${esc(l.id)}" data-dir="1" aria-label="Nach unten" ${i === view.lists.length - 1 ? 'disabled' : ''}>${I.down}</button></div>
+          <span class="draghandle" aria-label="Zum Verschieben ziehen">${I.grip}</span></div>
         ${swatches('listColor', l.id, l.color)}
         ${l.main ? '<p class="hint" style="padding:0 14px 12px">Hauptliste: hier landet alles, was per Siri kommt.</p>'
           : listDel === l.id ? `<div class="btnrow"><button class="secondary" data-act="listDelNo">Abbrechen</button><button class="secondary danger" data-act="listDelYes" data-id="${esc(l.id)}">Liste mit ${itemsOf(l.id).open.length + itemsOf(l.id).done.length} Artikeln löschen</button></div>`
           : `<div class="btnrow"><button class="smallbtn" data-act="listDel" data-id="${esc(l.id)}">Liste löschen</button></div>`}
-      </div>`).join('')}
+      </div>`).join('')}</div>
       <button class="dashed" data-act="newList">${I.plus} Neue Liste</button>
       <a class="secondary linkbtn" href="#/bereiche">Bereiche und Reihenfolge im Laden</a>
     </main>
@@ -542,13 +546,12 @@ function vAreas() {
   return `<div class="screen">
     <header class="top">${topBar('javascript:history.back()', 'Zurück')}<h1>Bereiche</h1><p class="sub" style="margin:0">So sortiert die App die Liste – in der Reihenfolge eures Wegs durch den Laden.</p></header>
     <main class="content">
-      <div class="card">${view.areas.map((a, i) => `<div class="erow arow">
+      <div class="card" data-order="areas">${view.areas.map((a, i) => `<div class="catitem" data-id="${esc(a.id)}"><div class="erow arow">
         <span class="adot big" style="background:${color(a.color)[1]}"></span>
         <input class="catinput" data-act="areaName" data-id="${esc(a.id)}" value="${esc(a.name)}" aria-label="Name des Bereichs">
-        <button class="iconbtn small" data-act="moveArea" data-id="${esc(a.id)}" data-dir="-1" aria-label="Nach oben" ${i === 0 ? 'disabled' : ''}>${I.up}</button>
-        <button class="iconbtn small" data-act="moveArea" data-id="${esc(a.id)}" data-dir="1" aria-label="Nach unten" ${i === view.areas.length - 1 ? 'disabled' : ''}>${I.down}</button>
         <button class="iconbtn small" data-act="areaOpen" data-id="${esc(a.id)}" aria-label="Farbe und Löschen">${I.pen}</button>
-      </div>${areaOpen === a.id ? `${swatches('areaColor', a.id, a.color)}${a.id === 'sonst' ? '' : areaDel === a.id ? `<div class="btnrow"><button class="secondary" data-act="areaDelNo">Abbrechen</button><button class="secondary danger" data-act="areaDelYes" data-id="${esc(a.id)}">Löschen (Artikel → Sonstiges)</button></div>` : `<div class="btnrow"><button class="smallbtn" data-act="areaDel" data-id="${esc(a.id)}">Bereich löschen</button></div>`}` : ''}`).join('')}</div>
+        <span class="draghandle" aria-label="Zum Verschieben ziehen">${I.grip}</span>
+      </div>${areaOpen === a.id ? `${swatches('areaColor', a.id, a.color)}${a.id === 'sonst' ? '' : areaDel === a.id ? `<div class="btnrow"><button class="secondary" data-act="areaDelNo">Abbrechen</button><button class="secondary danger" data-act="areaDelYes" data-id="${esc(a.id)}">Löschen (Artikel → Sonstiges)</button></div>` : `<div class="btnrow"><button class="smallbtn" data-act="areaDel" data-id="${esc(a.id)}">Bereich löschen</button></div>`}` : ''}</div>`).join('')}</div>
       <form class="addform plain" data-act="addArea"><label class="sr" for="areainput">Neuer Bereich</label>${I.plus}<input id="areainput" placeholder="Neuer Bereich" autocomplete="off"></form>
     </main>
     ${foot()}
@@ -785,3 +788,27 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', () => sync());
 setInterval(() => { if (document.visibilityState === 'visible' && connected() && !typing()) sync(); }, 20000);
 boot();
+
+/* Bereiche und Listen per Griff verschieben (wie in Rezepte) */
+let catDrag = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('.draghandle'); if (!h) return;
+  const item = h.closest('.catitem'), list = [...item.parentElement.querySelectorAll(':scope > .catitem')];
+  e.preventDefault(); h.setPointerCapture(e.pointerId);
+  catDrag = { item, list, y0: e.clientY, idx: list.indexOf(item), to: list.indexOf(item), hgt: item.getBoundingClientRect().height, tops: list.map(x => x.getBoundingClientRect().top), hs: list.map(x => x.getBoundingClientRect().height) };
+  item.classList.add('dragging');
+});
+document.addEventListener('pointermove', e => {
+  if (!catDrag) return; e.preventDefault();
+  const d = catDrag, dy = e.clientY - d.y0, mid = d.tops[d.idx] + dy + d.hgt / 2;
+  let to = 0; d.list.forEach((x, i) => { if (i !== d.idx && d.tops[i] + d.hs[i] / 2 < mid) to++; });
+  d.to = to; d.item.style.transform = `translateY(${dy}px)`;
+  d.list.forEach((x, i) => { if (x === d.item) return; x.style.transform = (d.idx < to && i > d.idx && i <= to) ? `translateY(${-d.hgt}px)` : (d.idx > to && i >= to && i < d.idx) ? `translateY(${d.hgt}px)` : ''; });
+}, { passive: false });
+function endCatDrag() {
+  if (!catDrag) return; const d = catDrag; catDrag = null;
+  d.list.forEach(x => { x.style.transform = ''; }); d.item.classList.remove('dragging');
+  if (d.to !== d.idx) { const ids = d.list.map(x => x.dataset.id); ids.splice(d.to, 0, ids.splice(d.idx, 1)[0]);
+    commit({ t: d.item.parentElement.dataset.order === 'lists' ? 'orderLists' : 'orderAreas', ids }); }
+}
+document.addEventListener('pointerup', endCatDrag); document.addEventListener('pointercancel', endCatDrag);
