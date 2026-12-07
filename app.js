@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -407,7 +407,7 @@ function route() {
   return { v: 'home' };
 }
 function topBar(backHref, backLabel, right = '') {
-  return `<div class="bar">${backHref ? `<a class="iconbtn backbtn" href="${backHref}" aria-label="Zurück${backLabel ? ' zu ' + esc(backLabel) : ''}">${I.back}</a>` : `<span class="who">${esc(who())}</span>`}<div class="icons">${right}</div></div>`;
+  return `<div class="bar">${backHref ? `<a class="iconbtn backbtn" href="${backHref}" aria-label="Zurück${backLabel ? ' zu ' + esc(backLabel) : ''}">${I.back}</a>` : `<a class="who" href="#/einstellungen">${who() ? esc(who()) : 'Jörg oder Anne? Hier wählen'}</a>`}<div class="icons">${right}</div></div>`;
 }
 const foot = () => `<a class="foot" href="#/einstellungen" data-status></a>`;
 const dotIcon = c => `<span class="listicon" style="background:${color(c)[0]}"><span style="background:${color(c)[1]}"></span></span>`;
