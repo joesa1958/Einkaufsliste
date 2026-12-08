@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -76,11 +76,15 @@ function parseItem(text) {
   if ((m = t.match(QTY_FRONT))) { qty = m[1]; name = m[2]; }
   else if ((m = t.match(QTY_BACK))) { name = m[1]; qty = m[2]; }
   qty = qty.replace(/^(\d+)\s*x$/i, '$1');
+  name = name.replace(/[\s,;]+$/, '');
   name = name.charAt(0).toUpperCase() + name.slice(1);
   return { name: name.trim(), qty: qty.trim() };
 }
 function splitInput(text, voice) { // Komma, Zeilenumbruch; gesprochen auch „und“
-  let parts = String(text || '').split(/[\n,;]+/);
+  // „Zewa, 45 Blatt“: Teil nach dem Komma, der nur Zahl + Einheit ist, gehört zum Artikel davor
+  const UNIT = /^\s*\d+([.,]\d+)?\s*(blatt|g|gr|gramm|kg|ml|l|liter|cl|stück|stk|st|rollen?|lagen?|packungen?|pack|pck|dosen?|flaschen?|beutel|tabs|x|%|cm|m|meter|watt|w)?\.?\s*$/i;
+  let parts = String(text || '').split(/\n+/).flatMap(line => line.split(/[,;]+/).reduce((acc, p) => {
+    if (acc.length && UNIT.test(p)) acc[acc.length - 1] = acc[acc.length - 1].trimEnd() + ', ' + p.trim(); else acc.push(p); return acc; }, []));
   if (voice) parts = parts.flatMap(p => p.split(/\s+(?:und|sowie|plus)\s+/i));
   return parts.map(parseItem).filter(Boolean);
 }
