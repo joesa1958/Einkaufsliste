@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -372,8 +372,14 @@ async function dbxApiRaw(ep, body) {
 }
 const OPEN_DIR = '/einkauf-offen';
 const fileSafe = t => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+// Für die Watch: Hauptliste ohne Zusatz, andere Läden mit „Laden – Artikel“
+function watchItems() {
+  const m = mainList(), out = itemsOf(m.id).open.map(it => ({ it, line: itemLine(it) }));
+  view.lists.filter(l => l.id !== m.id).forEach(l => itemsOf(l.id).open.forEach(it => out.push({ it, line: l.name + ' – ' + itemLine(it) })));
+  return out;
+}
 async function writeOpenList() {
-  const lines = itemsOf(mainList().id).open.map(itemLine);
+  const lines = watchItems().map(x => x.line);
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: OPEN_FILE, mode: 'overwrite', mute: true }) },
     body: new Blob([lines.join('\n') || ''], { type: 'application/octet-stream' }) });
@@ -405,10 +411,11 @@ async function processInbox() {
     let text = '';
     try { text = await dbxText(path); } catch (e) { continue; }
     if (/^abgehakt/i.test(f.name)) {
-      const open = itemsOf(mainList().id).open;
+      const open = watchItems();
       text.split(/\n+/).map(s => s.trim()).filter(Boolean).forEach(line => {
-        const it = open.find(x => !x._used && (itemLine(x) === line || norm(itemLine(x)) === norm(line) || norm(x.name) === norm(line) || fileSafe(itemLine(x)) === line));
-        if (it) { it._used = true; commit({ t: 'check', id: it.id, on: true, by: 'Watch' }, true); m++; }
+        const x = open.find(x => !x.used && (x.line === line || norm(x.line) === norm(line) || fileSafe(x.line) === line))
+          || open.find(x => !x.used && x.it.list === mainList().id && norm(x.it.name) === norm(line));
+        if (x) { x.used = true; commit({ t: 'check', id: x.it.id, on: true, by: 'Watch' }, true); m++; }
       });
     } else {
       n += addItems(mainList().id, text, 'Siri', true).added.length;
