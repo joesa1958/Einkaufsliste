@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -484,7 +484,7 @@ function vList(id, edit) {
     body = groups.map(g => `<section class="group"><div class="grouphead"><span class="grouptitle"><span class="adot" style="background:${color(g.a.color)[1]}"></span>${esc(g.a.name)}</span></div>
       <div class="card">${g.items.map(it => itemRow(it, edit)).join('')}</div></section>`).join('');
   } else body = `<div class="card">${open.map(it => itemRow(it, edit)).join('')}</div>`;
-  const doneHtml = done.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Im Wagen · ${done.length}</span><span class="hint">antippen holt zurück</span></div>
+  const doneHtml = done.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Im Wagen · ${done.length}</span><span class="hint">Kreis antippen holt zurück</span></div>
     <div class="card donecard">${done.map(it => `<button class="row item done" data-act="toggle" data-id="${esc(it.id)}"><span class="check on">${I.tick()}</span><span class="label">${esc(it.name)}</span>${it.qty ? `<span class="qty">${esc(it.qty)}</span>` : ''}</button>`).join('')}</div></section>` : '';
   return `<div class="screen">
     <header class="top">${topBar('#/', 'Übersicht', edit ? `<a class="textbtn strong" href="#/liste/${esc(id)}">Fertig</a>` : `<a class="iconbtn" href="#/liste/${esc(id)}/bearbeiten" aria-label="Bearbeiten">${I.pen}</a>`)}
@@ -682,7 +682,10 @@ document.addEventListener('click', async e => {
   switch (a) {
     case 'refresh': sync(true); break;
     case 'logout': logout(); break;
-    case 'toggle': { const it = view.items[id]; if (it) commit({ t: 'check', id, on: !it.done, by: who() }); break; }
+    case 'toggle': { const it = view.items[id]; if (!it) break;
+      const c = b.querySelector('.check'), cx = c ? c.getBoundingClientRect().right + 14 : 0;
+      if (e.clientX && e.clientX > cx) { itemBack = location.hash; location.hash = '#/artikel/' + encodeURIComponent(id); break; } // Text antippen → bearbeiten
+      commit({ t: 'check', id, on: !it.done, by: who() }); break; }
     case 'finish': commit({ t: 'finish', list: id }); toast('Gut eingekauft'); break;
     case 'sugg': {
       const r = route(), inp = $('#addinput'), wasFocused = document.activeElement === inp;
