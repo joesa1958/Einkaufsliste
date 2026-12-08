@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -374,8 +374,8 @@ const OPEN_DIR = '/einkauf-offen';
 const fileSafe = t => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 // Für die Watch: Hauptliste ohne Zusatz, andere Läden mit „Laden – Artikel“
 function watchItems() {
-  const m = mainList(), out = itemsOf(m.id).open.map(it => ({ it, line: itemLine(it) }));
-  view.lists.filter(l => l.id !== m.id).forEach(l => itemsOf(l.id).open.forEach(it => out.push({ it, line: l.name + ' – ' + itemLine(it) })));
+  const m = mainList(), out = m.watch === false ? [] : itemsOf(m.id).open.map(it => ({ it, line: itemLine(it) }));
+  view.lists.filter(l => l.id !== m.id && l.watch !== false).forEach(l => itemsOf(l.id).open.forEach(it => out.push({ it, line: l.name + ' – ' + itemLine(it) })));
   return out;
 }
 async function writeOpenList() {
@@ -545,6 +545,7 @@ function vLists() {
         <div class="erow">${dotIcon(l.color)}<input class="catinput" data-act="listName" data-id="${esc(l.id)}" value="${esc(l.name)}" aria-label="Name der Liste">
           <span class="draghandle" aria-label="Zum Verschieben ziehen">${I.grip}</span></div>
         ${swatches('listColor', l.id, l.color)}
+        <button class="watchrow" data-act="listWatch" data-id="${esc(l.id)}"><span class="check ${l.watch !== false ? 'on' : ''}">${l.watch !== false ? I.tick() : ''}</span><span>Auf der Watch zeigen</span></button>
         ${l.main ? '<p class="hint" style="padding:0 14px 12px">Hauptliste: hier landet alles, was per Siri kommt.</p>'
           : listDel === l.id ? `<div class="btnrow"><button class="secondary" data-act="listDelNo">Abbrechen</button><button class="secondary danger" data-act="listDelYes" data-id="${esc(l.id)}">Liste mit ${itemsOf(l.id).open.length + itemsOf(l.id).done.length} Artikeln löschen</button></div>`
           : `<div class="btnrow"><button class="smallbtn" data-act="listDel" data-id="${esc(l.id)}">Liste löschen</button></div>`}
@@ -710,6 +711,7 @@ document.addEventListener('click', async e => {
     case 'delNo': delAsk = null; render(); break;
     case 'delYes': { const l = view.items[id].list; delAsk = null; commit({ t: 'del', id }, true); location.hash = itemBack || '#/liste/' + encodeURIComponent(l) + '/bearbeiten'; break; }
     case 'moveList': commit({ t: 'moveList', id, dir: +b.dataset.dir }); break;
+    case 'listWatch': { const l = listById(id); if (l) commit({ t: 'setList', id, patch: { watch: l.watch === false } }); break; }
     case 'listColor': commit({ t: 'setList', id, patch: { color: b.dataset.color } }); break;
     case 'listDel': listDel = id; render(); break;
     case 'listDelNo': listDel = null; render(); break;

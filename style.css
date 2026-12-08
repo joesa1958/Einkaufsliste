@@ -157,3 +157,7 @@ h1 { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 700; letter-spac
 .maincard.small .mname { font-size: 18px; }
 .maincard.small .mcount { font-size: 13px; padding: 3px 9px; }
 .maincard.small .mprev { font-size: 14px; }
+
+.watchrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px 10px; background: none; border: 0; font: inherit; font-size: 16px; color: var(--ink); text-align: left; }
+.watchrow .check { width: 26px; height: 26px; border-radius: 13px; }
+.watchrow .check svg { color: #fff; }
