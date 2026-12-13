@@ -161,3 +161,16 @@ h1 { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 700; letter-spac
 .watchrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px 10px; background: none; border: 0; font: inherit; font-size: 16px; color: var(--ink); text-align: left; }
 .watchrow .check { width: 26px; height: 26px; border-radius: 13px; }
 .watchrow .check svg { color: #fff; }
+
+/* Wischen zum Löschen – eine Zeile, keine Änderung der Einkaufsliste bis zum Antippen */
+.swipe-row { position: relative; overflow: hidden; }
+.swipe-row > .row.item { position: relative; z-index: 1; touch-action: pan-y; transform: translateX(var(--swipe-x, 0px)); transition: transform .18s ease-out; }
+.card > .swipe-row:first-child > .row { border-top: 0; }
+.swipe-row.swipe-open > .row.item { --swipe-x: -96px; }
+.swipe-row.swipe-dragging > .row.item { transition: none; }
+.donecard .swipe-row > .row.item { background: #EFECE5; }
+.donecard .swipe-row > .row.item:active { background: var(--sel); }
+.swipe-delete { position: absolute; inset: 0 0 0 auto; width: 96px; border: 0; background: var(--danger); color: #fff; font-size: 15px; font-weight: 600; padding: 0; }
+.swipe-delete:active { filter: brightness(.9); }
+.swipe-row:not(.swipe-open) > .swipe-delete { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .swipe-row > .row.item { transition: none; } }

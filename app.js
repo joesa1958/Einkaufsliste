@@ -5,7 +5,7 @@
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/einkauf.json';
 const LS = 'einkauf.';
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -480,10 +480,15 @@ function chipsHtml(listId) {
   const s = suggestions(listId);
   return s.map(x => `<button class="sugg" data-act="sugg" data-name="${esc(x.name)}">${esc(x.name)}</button>`).join('');
 }
+let swipeOpenId = null;
+const SWIPE_WIDTH = 96;
 function itemRow(it, edit) {
   const q = it.qty ? `<span class="qty">${esc(it.qty)}</span>` : '';
-  if (edit) return `<a class="row item" href="#/artikel/${esc(it.id)}"><span class="label">${esc(it.name)}</span>${q}<span class="chev">${I.chev}</span></a>`;
-  return `<button class="row item" data-act="toggle" data-id="${esc(it.id)}"><span class="check"></span><span class="label">${esc(it.name)}</span>${q}</button>`;
+  const row = edit && !it.done
+    ? `<a class="row item" href="#/artikel/${esc(it.id)}"><span class="label">${esc(it.name)}</span>${q}<span class="chev">${I.chev}</span></a>`
+    : `<button class="row item${it.done ? ' done' : ''}" data-act="toggle" data-id="${esc(it.id)}"><span class="check${it.done ? ' on' : ''}">${it.done ? I.tick() : ''}</span><span class="label">${esc(it.name)}</span>${q}</button>`;
+  const open = swipeOpenId === it.id;
+  return `<div class="swipe-row${open ? ' swipe-open' : ''}" data-item-id="${esc(it.id)}"><button type="button" class="swipe-delete" data-act="swipeDelete" data-id="${esc(it.id)}" aria-label="${esc(it.name)} löschen" aria-hidden="${!open}" tabindex="${open ? 0 : -1}">Löschen</button>${row}</div>`;
 }
 function vList(id, edit) {
   const l = listById(id), { open, done } = itemsOf(id);
@@ -496,7 +501,7 @@ function vList(id, edit) {
       <div class="card">${g.items.map(it => itemRow(it, edit)).join('')}</div></section>`).join('');
   } else body = `<div class="card">${open.map(it => itemRow(it, edit)).join('')}</div>`;
   const doneHtml = done.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Im Wagen · ${done.length}</span><span class="hint">Kreis antippen holt zurück</span></div>
-    <div class="card donecard">${done.map(it => `<button class="row item done" data-act="toggle" data-id="${esc(it.id)}"><span class="check on">${I.tick()}</span><span class="label">${esc(it.name)}</span>${it.qty ? `<span class="qty">${esc(it.qty)}</span>` : ''}</button>`).join('')}</div></section>` : '';
+    <div class="card donecard">${done.map(it => itemRow(it, false)).join('')}</div></section>` : '';
   return `<div class="screen">
     <header class="top">${topBar('#/', 'Übersicht', edit ? `<a class="textbtn strong" href="#/liste/${esc(id)}">Fertig</a>` : `<a class="iconbtn" href="#/liste/${esc(id)}/bearbeiten" aria-label="Bearbeiten">${I.pen}</a>`)}
       <div class="titlerow"><h1>${esc(l.name)}</h1><span class="count">${open.length ? open.length + ' offen' : ''}</span></div>
@@ -698,6 +703,10 @@ document.addEventListener('click', async e => {
       const c = b.querySelector('.check'), cx = c ? c.getBoundingClientRect().right + 14 : 0;
       if (e.clientX && e.clientX > cx) { itemBack = location.hash; location.hash = '#/artikel/' + encodeURIComponent(id); break; } // Text antippen → bearbeiten
       commit({ t: 'check', id, on: !it.done, by: who() }); break; }
+    case 'swipeDelete': {
+      if (swipeOpenId !== id || !view.items[id]) break;
+      swipeOpenId = null; commit({ t: 'del', id }); toast('Artikel gelöscht'); break;
+    }
     case 'finish': commit({ t: 'finish', list: id }); toast('Gut eingekauft'); break;
     case 'sugg': {
       const r = route(), inp = $('#addinput'), wasFocused = document.activeElement === inp;
@@ -767,17 +776,79 @@ document.addEventListener('submit', async e => {
   }
 });
 
-/* Lange drücken auf einen Artikel: Bereich, Menge, Liste ändern */
-let lp = null, lpFired = false;
-document.addEventListener('touchstart', e => {
-  const b = e.target.closest('.row.item[data-act="toggle"]'); if (!b) return;
-  lpFired = false; clearTimeout(lp);
-  const id = b.dataset.id, y0 = e.touches[0].clientY;
-  lp = setTimeout(() => { lpFired = true; setTimeout(() => { lpFired = false; }, 700); if (navigator.vibrate) navigator.vibrate(10); itemBack = location.hash; location.hash = '#/artikel/' + encodeURIComponent(id); }, 550);
-  b.addEventListener('touchmove', function mv(ev) { if (Math.abs(ev.touches[0].clientY - y0) > 8) { clearTimeout(lp); b.removeEventListener('touchmove', mv); } }, { passive: true });
-}, { passive: true });
-['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, () => clearTimeout(lp), { passive: true }));
-document.addEventListener('click', e => { if (lpFired) { lpFired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+/* Artikel nach links wischen: Löschen sichtbar machen. Vertikal scrollen und langes Drücken bleiben erhalten. */
+let itemGesture = null, suppressItemClickUntil = 0;
+function setSwipeOpen(id) {
+  swipeOpenId = id;
+  document.querySelectorAll('.swipe-row').forEach(w => {
+    const open = w.dataset.itemId === id;
+    w.classList.toggle('swipe-open', open);
+    w.classList.remove('swipe-dragging');
+    w.querySelector('.row.item').style.removeProperty('--swipe-x');
+    const del = w.querySelector('.swipe-delete');
+    del.setAttribute('aria-hidden', String(!open));
+    del.tabIndex = open ? 0 : -1;
+  });
+}
+function swipeTarget(wasOpen, dx) {
+  return wasOpen ? dx <= 32 : dx <= -40;
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  suppressItemClickUntil = 0;
+  if (itemGesture) { clearTimeout(itemGesture.timer); itemGesture = null; }
+  const row = e.target.closest('.swipe-row > .row.item');
+  if (!row) {
+    if (!e.target.closest('.swipe-delete')) setSwipeOpen(null);
+    return;
+  }
+  const wrap = row.parentElement, id = wrap.dataset.itemId;
+  if (swipeOpenId && swipeOpenId !== id) setSwipeOpen(null);
+  const g = itemGesture = { row, wrap, id, pointer: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, mode: '', wasOpen: swipeOpenId === id, timer: null };
+  if (e.pointerType === 'touch' && !g.wasOpen && row.dataset.act === 'toggle') {
+    g.timer = setTimeout(() => {
+      if (itemGesture !== g || g.mode || !row.isConnected) return;
+      g.mode = 'long'; suppressItemClickUntil = Date.now() + 800;
+      if (navigator.vibrate) navigator.vibrate(10);
+      itemBack = location.hash; location.hash = '#/artikel/' + encodeURIComponent(id);
+    }, 550);
+  }
+});
+document.addEventListener('pointermove', e => {
+  const g = itemGesture;
+  if (!g || g.pointer !== e.pointerId || !g.row.isConnected || g.mode === 'long' || g.mode === 'vertical') return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(g.timer);
+  if (!g.mode) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { g.mode = 'vertical'; return; }
+    if (Math.abs(dx) <= 10 || Math.abs(dx) <= Math.abs(dy)) return;
+    g.mode = 'swipe';
+    g.wrap.classList.add('swipe-dragging');
+    try { g.row.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  if (g.mode === 'swipe') {
+    if (e.cancelable) e.preventDefault();
+    g.dx = dx;
+    const shift = Math.min(0, Math.max(-SWIPE_WIDTH, (g.wasOpen ? -SWIPE_WIDTH : 0) + dx));
+    g.row.style.setProperty('--swipe-x', shift + 'px');
+  }
+}, { passive: false });
+function endItemGesture(e, cancelled) {
+  const g = itemGesture;
+  if (!g || g.pointer !== e.pointerId) return;
+  clearTimeout(g.timer); itemGesture = null;
+  if (g.mode === 'swipe') {
+    suppressItemClickUntil = Date.now() + 800;
+    if (g.row.isConnected) setSwipeOpen((cancelled ? g.wasOpen : swipeTarget(g.wasOpen, g.dx)) ? g.id : null);
+  } else if (g.mode === 'long') suppressItemClickUntil = Date.now() + 800;
+}
+document.addEventListener('pointerup', e => endItemGesture(e, false));
+document.addEventListener('pointercancel', e => endItemGesture(e, true));
+document.addEventListener('click', e => {
+  if (Date.now() < suppressItemClickUntil) { suppressItemClickUntil = 0; e.stopImmediatePropagation(); e.preventDefault(); return; }
+  const row = e.target.closest('.swipe-row > .row.item');
+  if (row && row.parentElement.dataset.itemId === swipeOpenId) { setSwipeOpen(null); e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
 document.addEventListener('contextmenu', e => { if (e.target.closest('.row.item')) e.preventDefault(); });
 
 /* ---------- Start ---------- */
@@ -801,7 +872,7 @@ async function boot() {
   render();
   sync(); checkUpdate();
 }
-window.addEventListener('hashchange', () => { if (route().v === 'list') itemBack = ''; delAsk = null; listDel = null; areaDel = null; if (route().v !== 'list') addText = ''; render(); });
+window.addEventListener('hashchange', () => { swipeOpenId = null; if (route().v === 'list') itemBack = ''; delAsk = null; listDel = null; areaDel = null; if (route().v !== 'list') addText = ''; render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); const r = route(); if (r.v === 'list' && !r.edit) wakeLock(true); } });
 window.addEventListener('online', () => sync());
 setInterval(() => { if (document.visibilityState === 'visible' && connected() && !typing()) sync(); }, 20000);
