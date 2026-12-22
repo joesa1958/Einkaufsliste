@@ -3,9 +3,11 @@
 'use strict';
 
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
-const DATA_PATH = '/einkauf.json';
-const LS = 'einkauf.';
-const APP_VERSION = 15;
+// Testversion (Ordner /test/): gleicher Programmcode, aber eigene Dateien in der Dropbox und eigener Speicher auf dem Gerät
+const TEST = /\/test\//.test(location.pathname);
+const DATA_PATH = TEST ? '/einkauf-test.json' : '/einkauf.json';
+const LS = TEST ? 'einkauf-test.' : 'einkauf.';
+const APP_VERSION = 16;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -102,6 +104,7 @@ function ensureDoc(doc) {
   if (!doc.items || typeof doc.items !== 'object') doc.items = {};
   if (!doc.learned || typeof doc.learned !== 'object') doc.learned = {};
   if (!doc.history || typeof doc.history !== 'object') doc.history = {};
+  if (!doc.seen || typeof doc.seen !== 'object') doc.seen = {}; // je Absender die letzte schon eingearbeitete Änderung
   return doc;
 }
 const emptyDoc = () => ensureDoc({});
@@ -124,13 +127,34 @@ function guessArea(name, doc = view) {
   return doc.areas.some(a => a.id === id) ? id : 'sonst';
 }
 
+const findTwin = (doc, op) => Object.values(doc.items).find(it => it.list === op.list && itemKey(it.name) === itemKey(op.name));
+const isSeen = (doc, op) => !!op.src && doc.seen[op.src] >= op.n;
+/* Änderungen der Reihe nach einarbeiten, jede genau einmal – auch wenn sie nach einer abgerissenen Verbindung
+   erneut gesendet wird (sonst käme ein inzwischen gelöschter Artikel zurück).
+   Ergebnis: Kennungen zusammengelegter Artikel { alt: neu } */
+function applyOps(doc, ops) {
+  const alias = {};
+  ops.forEach(op => {
+    if (isSeen(doc, op)) {
+      if (op.t === 'add' && !doc.items[op.id]) { const x = findTwin(doc, op); if (x) alias[op.id] = x.id; }
+      return;
+    }
+    const twin = applyOp(doc, alias[op.id] ? { ...op, id: alias[op.id] } : op);
+    if (twin) alias[op.id] = twin;
+    if (op.src) doc.seen[op.src] = op.n;
+  });
+  return alias;
+}
 function applyOp(doc, op) {
   switch (op.t) {
     case 'add': {
       if (!doc.lists.some(l => l.id === op.list)) op.list = (doc.lists.find(l => l.main) || doc.lists[0]).id;
-      doc.items[op.id] = { id: op.id, list: op.list, name: op.name, qty: op.qty || '', area: op.area, by: op.by || '', added: op.at };
+      if (doc.items[op.id]) break; // steht schon drauf
+      const twin = findTwin(doc, op); // beide iPhones haben gleichzeitig dasselbe eingetragen → ein Eintrag
+      if (twin) { delete twin.done; delete twin.doneAt; delete twin.doneBy; if (op.qty) twin.qty = op.qty; }
+      else doc.items[op.id] = { id: op.id, list: op.list, name: op.name, qty: op.qty || '', area: op.area, by: op.by || '', added: op.at };
       const k = itemKey(op.name), h = doc.history[k] || (doc.history[k] = { name: op.name, n: 0 });
-      h.name = op.name; h.n++; h.last = op.at; break;
+      h.name = op.name; h.n++; h.last = op.at; return twin && twin.id;
     }
     case 'set': {
       const it = doc.items[op.id]; if (!it) break;
@@ -175,10 +199,13 @@ const store = {
   status: 'idle', error: ''
 };
 let view = computeView();
-function computeView() { const d = ensureDoc(clone(store.base)); store.pending.forEach(op => applyOp(d, op)); return d; }
+function computeView() { const d = ensureDoc(clone(store.base)); applyOps(d, store.pending); return d; }
 function persist() { lsSet('base', store.base); lsSet('rev', store.rev); lsSet('pending', store.pending); lsSet('lastSync', store.lastSync); }
+const SRC = uid(); // Absender: jeder Start der App zählt eigene Änderungen (n steigt immer)
+let opN = 0;
 function commit(op, noRender) {
   op.at = op.at || new Date().toISOString();
+  op.src = SRC; op.n = opN = Math.max(opN + 1, Date.now());
   store.pending.push(op); persist(); view = computeView(); if (!noRender) render(); scheduleSync();
 }
 const who = () => lsGet('who', '');
@@ -210,6 +237,7 @@ const auth = { refresh: lsGet('refresh', null), access: null, exp: 0 };
 const connected = () => !!auth.refresh;
 const redirectUri = () => location.origin + location.pathname;
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const codeLogin = () => TEST || isStandalone(); // Anmeldung mit Code statt Rücksprung
 function b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 async function pkce() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
@@ -234,8 +262,24 @@ function rememberLogin(withRedirect) {
   lsSet('verifier', prepared.verifier); lsSet('withRedirect', withRedirect);
   return true;
 }
+/* fetch mit Zeitgrenze: Nach dem Aufwecken des iPhones hängen alte Verbindungen sonst und blockieren den Abgleich */
+function net(url, opts, ms = 45000, outer) {
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  if (outer) { if (outer.aborted) c.abort(); else outer.addEventListener('abort', () => c.abort(), { once: true }); }
+  return fetch(url, { ...opts, signal: c.signal });
+}
+function httpError(r, text) {
+  const e = new Error(text || 'Dropbox HTTP ' + r.status); e.status = r.status;
+  if (r.status === 401) auth.exp = 0; // Zugang abgelaufen: beim nächsten Versuch neu holen
+  return e;
+}
+/* Schreibzugriffe nacheinander – gleichzeitige lehnt Dropbox ab (429) */
+let writeChain = Promise.resolve();
+function exclusive(fn) { const p = writeChain.then(fn); writeChain = p.catch(() => {}); return p; }
+
 async function tokenRequest(params) {
-  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: DROPBOX_APP_KEY, ...params }) });
+  const r = await net('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: DROPBOX_APP_KEY, ...params }) }, 20000);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error_description || j.error || ('HTTP ' + r.status)); e.code = j.error; throw e; }
   return j;
@@ -251,12 +295,18 @@ async function finishLogin(code) {
 }
 function logout() {
   auth.refresh = null; auth.access = null; lsDel('refresh'); store.status = 'off';
+  stopWatch(); if (syncCtl) syncCtl.abort(); cursor = null; needPull = true;
   ['base', 'rev', 'pending', 'lastSync'].forEach(lsDel); // nichts von eurer Liste auf dem Gerät zurücklassen
   store.base = emptyDoc(); store.rev = null; store.pending = [];
   view = computeView(); render();
 }
+let tokenBusy = null;
 async function accessToken() {
   if (auth.access && Date.now() < auth.exp) return auth.access;
+  if (!tokenBusy) tokenBusy = fetchToken().finally(() => { tokenBusy = null; });
+  return tokenBusy;
+}
+async function fetchToken() {
   try {
     const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: auth.refresh });
     auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000; return auth.access;
@@ -266,82 +316,219 @@ async function accessToken() {
   }
 }
 const dbxArg = o => JSON.stringify(o).replace(/[\u007f-￿]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
-async function dbxDownload(path = DATA_PATH) {
-  const r = await fetch('https://content.dropboxapi.com/2/files/download', {
+async function dbxDownload(path = DATA_PATH, signal) {
+  const r = await net('https://content.dropboxapi.com/2/files/download', {
     method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) }
-  });
+  }, 45000, signal);
   if (r.status === 409) { const t = await r.text(); if (t.includes('not_found')) return null; throw new Error('Dropbox: ' + t.slice(0, 120)); }
-  if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
+  if (!r.ok) throw httpError(r);
   const metaHdr = r.headers.get('Dropbox-API-Result');
   const data = await r.json();
   let rev = metaHdr ? JSON.parse(metaHdr).rev : null;
   if (!rev) { const m = await dbxApi('files/get_metadata', { path }).catch(() => null); if (m) rev = m.rev; }
   return { data, rev };
 }
-async function dbxApi(ep, body) {
-  const r = await fetch('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error('Dropbox (' + r.status + ')'); return r.json();
+async function dbxApi(ep, body, signal) {
+  const r = await net('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 20000, signal);
+  if (!r.ok) throw httpError(r); return r.json();
 }
 async function dbxPutFile(path, blob) {
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
   if (!r.ok) throw new Error('Hochladen fehlgeschlagen (' + r.status + ')'); return r.json();
 }
-async function dbxUpload(doc, rev) {
+async function dbxUpload(doc, rev, signal) {
   const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
-  const r = await fetch('https://content.dropboxapi.com/2/files/upload', {
+  const r = await net('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream',
       'Dropbox-API-Arg': dbxArg({ path: DATA_PATH, mode, autorename: false, mute: true, strict_conflict: true }) },
     body: new Blob([JSON.stringify(doc, null, 1)], { type: 'application/octet-stream' })
-  });
+  }, 45000, signal);
   if (r.status === 409) return { conflict: true };
-  if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
+  if (!r.ok) throw httpError(r);
   const j = await r.json(); return { rev: j.rev };
 }
 
-let syncTimer = null, syncing = null, syncAgain = false;
-function scheduleSync() { if (!connected()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), 900); }
+/* ---------- Abgleich ----------
+   Senden:    kurz nach jeder Änderung (PUSH_DELAY).
+   Empfangen: Solange die App sichtbar ist, hält sie eine wartende Anfrage bei Dropbox offen (list_folder/longpoll);
+              Dropbox antwortet, sobald sich im App-Ordner etwas ändert. Erst dann wird geladen – und nur, wenn
+              wirklich einkauf.json neu ist. Klappt das Warten nicht, fragt die App alle FALLBACK ms nach. */
+const PUSH_DELAY = 200, CYCLE = 20000, FALLBACK = 3000;
+let syncTimer = null, syncing = null, syncAgain = false, syncCtl = null, syncFails = 0;
+let needPull = true; // die Datei in der Dropbox ist (vielleicht) neuer als unser Stand
+function scheduleSync(ms = PUSH_DELAY) { if (!connected()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), ms); }
+const pause = (ms, signal) => new Promise(ok => { setTimeout(ok, ms); if (signal) signal.addEventListener('abort', ok, { once: true }); });
+
+/* Zusammengelegte Artikel: wartende Änderungen und die offene Seite auf die gemeinsame Kennung umstellen */
+function settle(alias) {
+  if (!Object.keys(alias).length) return;
+  store.pending = store.pending.map(op => alias[op.id] ? { ...op, id: alias[op.id] } : op);
+  document.querySelectorAll('[data-id]').forEach(el => { const to = alias[el.dataset.id]; if (to) el.dataset.id = to; });
+  const m = location.hash.match(/^#\/artikel\/(.+)$/), to = m && alias[decodeURIComponent(m[1])];
+  if (to) history.replaceState(null, '', location.pathname + '#/artikel/' + encodeURIComponent(to));
+}
+function adopt(remote) {
+  if (remote.rev && remote.rev === store.rev) return;
+  store.base = ensureDoc(remote.data); store.rev = remote.rev;
+  const alias = applyOps(clone(store.base), store.pending.filter(op => isSeen(store.base, op)));
+  store.pending = store.pending.filter(op => !isSeen(store.base, op)); // war trotz Abbruch schon angekommen
+  settle(alias);
+}
 async function sync(manual) {
   if (!connected()) { if (manual) { toast('Noch nicht mit Dropbox verbunden'); location.hash = '#/einstellungen'; } return; }
+  if (manual) needPull = true;
   if (syncing) { syncAgain = true; return syncing; }
+  if (!needPull && !store.pending.length) return;
+  clearTimeout(syncTimer);
   store.status = 'busy'; renderStatus();
+  const ctl = syncCtl = new AbortController();
   syncing = (async () => {
-    let wroteData = false;
+    let retry = 0;
     try {
-      for (let attempt = 0; attempt < 4; attempt++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        if (attempt > 1) await pause(Math.random() * 400, ctl.signal); // beide iPhones speichern gerade: etwas versetzen
+        if (needPull) {
+          needPull = false;
+          let remote;
+          try { remote = await dbxDownload(DATA_PATH, ctl.signal); } catch (e) { needPull = true; throw e; }
+          if (ctl.signal.aborted) { needPull = true; throw new Error('abgebrochen'); }
+          if (remote) adopt(remote); else store.rev = null; // Datei fehlt: unten neu anlegen
+        }
         const sent = store.pending.length;
-        if (!sent) {
-          const remote = await dbxDownload();
-          if (remote) { if (remote.rev !== store.rev) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } }
-          else { const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
-          break;
-        }
-        const up = await dbxUpload(computeView(), store.rev);
-        if (up.conflict) { // jemand anderes hat gespeichert: neu laden, eigene Änderungen darauf anwenden
-          const remote = await dbxDownload();
-          if (remote) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } else store.rev = null;
-          continue;
-        }
-        store.base = clone(store.base); store.pending.slice(0, sent).forEach(op => applyOp(store.base, op));
-        store.pending = store.pending.slice(sent); store.rev = up.rev; wroteData = true;
-        if (!store.pending.length) break;
+        if (!sent && store.rev) break;
+        const doc = clone(store.base), alias = applyOps(doc, store.pending.slice(0, sent));
+        Object.entries(doc.seen).sort((a, b) => b[1] - a[1]).forEach(([k, n], i) => { if (i >= 60 || n < Date.now() - 30 * 864e5) delete doc.seen[k]; });
+        const up = await exclusive(() => dbxUpload(doc, store.rev, ctl.signal));
+        if (up.conflict) { needPull = true; continue; } // jemand anderes hat gespeichert: neu laden, eigene Änderungen darauf anwenden
+        if (ctl.signal.aborted) throw new Error('abgebrochen');
+        store.base = doc; store.pending = store.pending.slice(sent); store.rev = up.rev; settle(alias);
+        lsSet('offenOk2', false); // Watch-Dateien müssen neu geschrieben werden
+        if (!store.pending.length && !needPull) break;
       }
-      store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
-      if (wroteData || !lsGet('offenOk2', false)) { await writeOpenList().catch(() => {}); }
-      await processInbox().catch(e => console.warn('Eingang', e));
+      if (store.pending.length || needPull) retry = 1000;
+      store.lastSync = Date.now(); store.status = 'ok'; store.error = ''; syncFails = 0;
     } catch (e) {
-      store.status = navigator.onLine === false ? 'offline' : 'err';
-      store.error = e.message || String(e);
-      if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
+      if (!ctl.signal.aborted) {
+        store.status = navigator.onLine === false ? 'offline' : 'err';
+        store.error = e.name === 'AbortError' ? 'Dropbox antwortet nicht' : e.message || String(e);
+        retry = Math.min(20000, 1000 * 2 ** syncFails++);
+        if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
+      }
     } finally {
       persist(); view = computeView(); syncing = null;
-      if (!typing()) render(); else renderStatus();
-      if (syncAgain) { syncAgain = false; scheduleSync(); }
+      refreshView();
+      if (syncAgain) { syncAgain = false; if (!retry) retry = PUSH_DELAY; }
+      if (retry && document.visibilityState === 'visible') scheduleSync(retry);
+      if (store.status === 'ok') sideWork();
     }
   })();
   return syncing;
 }
+
+/* Siri-Eingang und Watch-Dateien laufen nebenher und lassen dem Abgleich der Liste immer den Vortritt */
+let side = null, sideAgain = false, sideCtl = null;
+function sideWork() {
+  if (side) { sideAgain = true; return; }
+  const ctl = sideCtl = new AbortController();
+  side = (async () => {
+    try {
+      do {
+        sideAgain = false;
+        if (!lsGet('offenOk2', false)) {
+          const rev = store.rev;
+          await writeOpenList(ctl.signal);
+          if (store.rev === rev) lsSet('offenOk2', true); else sideAgain = true; // Liste hat sich inzwischen geändert
+        }
+        await processInbox(ctl.signal);
+      } while (sideAgain && !ctl.signal.aborted);
+    } catch (e) { console.warn('Watch/Eingang', e); } finally { side = null; }
+  })();
+}
+async function sideFetch(url, opts, signal) {
+  for (let i = 0; ; i++) {
+    while (syncing) await syncing;
+    const r = await exclusive(() => net(url, opts, signal ? 15000 : 45000, signal));
+    if (r.status !== 429 || i >= 3) return r;
+    await pause(1000 * (i + 1), signal);
+  }
+}
+
+/* Auf Änderungen des anderen iPhones warten */
+let cursor = null, watchCtl = null, lpFails = 0, lpPause = 0;
+async function checkRemote(signal) {
+  const compare = async rev => {
+    while (syncing) await syncing; // läuft gerade unser eigener Upload? Dann erst dessen Stand abwarten
+    if (rev !== store.rev) needPull = true;
+  };
+  if (!cursor) {
+    const c = (await dbxApi('files/list_folder/get_latest_cursor', { path: '', recursive: false }, signal)).cursor;
+    const m = await dbxApi('files/get_metadata', { path: DATA_PATH }, signal).catch(e => { if (e.status === 409) return {}; throw e; });
+    cursor = c; await compare(m.rev); return;
+  }
+  for (let more = true; more;) {
+    const j = await dbxApi('files/list_folder/continue', { cursor }, signal);
+    cursor = j.cursor; more = j.has_more;
+    const f = (j.entries || []).filter(e => e.path_lower === DATA_PATH).pop();
+    if (f) await compare(f.rev);
+  }
+}
+/* true = es gibt etwas Neues, false = Wartezeit vorbei */
+async function longpoll(signal) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), CYCLE), stop = () => c.abort();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const r = await fetch('https://notify.dropboxapi.com/2/files/list_folder/longpoll', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cursor, timeout: 30 }), signal: c.signal });
+    if (!r.ok) throw httpError(r);
+    const j = await r.json();
+    if (j.backoff) lpPause = Date.now() + j.backoff * 1000;
+    return !!j.changes;
+  } catch (e) {
+    if (c.signal.aborted) return false;
+    throw e;
+  } finally { clearTimeout(t); signal.removeEventListener('abort', stop); }
+}
+function stopWatch() { if (watchCtl) watchCtl.abort(); watchCtl = null; }
+async function startWatch() {
+  stopWatch();
+  if (!connected() || document.visibilityState !== 'visible') return;
+  const { signal } = watchCtl = new AbortController();
+  let fails = 0, lpFailed = false;
+  while (!signal.aborted) {
+    let wait = 300;
+    try {
+      await checkRemote(signal);
+      if (signal.aborted) break;
+      fails = 0;
+      if (lpFailed) { lpFailed = false; if (++lpFails >= 3) { lpFails = 0; lpPause = Date.now() + 300000; } } // Warten geht hier nicht, Nachfragen schon
+      if (needPull || store.pending.length) await sync();
+      else if (!syncing) { store.lastSync = Date.now(); store.status = 'ok'; store.error = ''; lsSet('lastSync', store.lastSync); renderStatus(); sideWork(); }
+      if (signal.aborted) break;
+      if (Date.now() < lpPause) wait = FALLBACK;
+      else try { await longpoll(signal); lpFails = 0; } catch (e) { lpFailed = true; wait = FALLBACK; }
+    } catch (e) {
+      if (signal.aborted) break;
+      if (e.status === 409) { cursor = null; wait = 1000; } // Merkzeichen abgelaufen: neu holen
+      else {
+        if (!syncing) { store.status = navigator.onLine === false ? 'offline' : 'err'; store.error = e.name === 'AbortError' ? 'Dropbox antwortet nicht' : e.message || String(e); renderStatus(); }
+        wait = Math.min(20000, 2000 * 2 ** fails++);
+      }
+    }
+    await pause(wait, signal);
+  }
+}
+/* App geöffnet, wieder in den Vordergrund geholt oder wieder online: hängende Anfragen verwerfen, sofort abgleichen */
+function wake() {
+  if (!connected()) return;
+  if (syncing) { syncAgain = true; syncCtl.abort(); }
+  if (sideCtl) sideCtl.abort();
+  writeChain = Promise.resolve();
+  inboxAt = 0; syncFails = 0;
+  sync(); startWatch();
+}
+
 const typing = () => !!document.querySelector('input:focus,textarea:focus,select:focus');
 function statusInfo() {
   if (!connected()) return { cls: '', text: 'Nicht mit Dropbox verbunden – hier einrichten' };
@@ -360,17 +547,17 @@ function renderStatus() {
    Kurzbefehle schreiben Textdateien nach /einkauf-eingang/ (Name beginnt mit „abgehakt“ = abhaken, sonst = eintragen).
    Die App holt sie ab: erst in „verarbeitet“ verschieben (so übernimmt nur ein iPhone die Datei), dann lesen, dann löschen.
    /einkauf-offen.txt enthält die offenen Artikel der Hauptliste, eine Zeile je Artikel – die liest der Watch-Kurzbefehl. */
-const INBOX = '/einkauf-eingang';
-const OPEN_FILE = '/einkauf-offen.txt';
-async function dbxText(path) {
-  const r = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) } });
+const INBOX = TEST ? '/einkauf-test-eingang' : '/einkauf-eingang';
+const OPEN_FILE = TEST ? '/einkauf-test-offen.txt' : '/einkauf-offen.txt';
+async function dbxText(path, signal) {
+  const r = await sideFetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) } }, signal);
   if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
   return new TextDecoder('utf-8').decode(await r.arrayBuffer());
 }
-async function dbxApiRaw(ep, body) {
-  return fetch('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function dbxApiRaw(ep, body, signal) {
+  return sideFetch('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, signal);
 }
-const OPEN_DIR = '/einkauf-offen';
+const OPEN_DIR = TEST ? '/einkauf-test-offen' : '/einkauf-offen';
 const fileSafe = t => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 // Für die Watch: Hauptliste ohne Zusatz, andere Läden mit „Laden – Artikel“
 function watchItems() {
@@ -378,28 +565,28 @@ function watchItems() {
   view.lists.filter(l => l.id !== m.id && l.watch !== false).forEach(l => itemsOf(l.id).open.forEach(it => out.push({ it, line: l.name + ' – ' + itemLine(it) })));
   return out;
 }
-async function writeOpenList() {
+async function writeOpenList(signal) {
   const lines = watchItems().map(x => x.line);
-  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
+  const r = await sideFetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: OPEN_FILE, mode: 'overwrite', mute: true }) },
-    body: new Blob([lines.join('\n') || ''], { type: 'application/octet-stream' }) });
+    body: new Blob([lines.join('\n') || ''], { type: 'application/octet-stream' }) }, signal);
+  if (!r.ok) throw httpError(r);
   // Für die Watch: je offener Artikel eine leere Datei im Ordner /einkauf-offen – der Kurzbefehl liest nur die Dateinamen (JSON von einer festen Adresse)
   const want = [...new Set(lines.map(fileSafe).filter(Boolean))];
-  const lr = await dbxApiRaw('files/list_folder', { path: OPEN_DIR });
+  const lr = await dbxApiRaw('files/list_folder', { path: OPEN_DIR }, signal);
   const have = lr.ok ? ((await lr.json()).entries || []).filter(e => e['.tag'] === 'file') : [];
   const haveNames = new Set(have.map(e => e.name));
-  for (const e of have) if (!want.includes(e.name)) await dbxApiRaw('files/delete_v2', { path: e.path_lower });
+  for (const e of have) if (!want.includes(e.name)) await dbxApiRaw('files/delete_v2', { path: e.path_lower }, signal);
   for (const n of want) if (!haveNames.has(n)) {
-    await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
+    await sideFetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
       headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: OPEN_DIR + '/' + n, mode: 'overwrite', mute: true }) },
-      body: new Blob([''], { type: 'application/octet-stream' }) });
+      body: new Blob([''], { type: 'application/octet-stream' }) }, signal);
   }
-  if (r.ok) lsSet('offenOk2', true);
 }
 let inboxAt = 0;
-async function processInbox() {
-  if (Date.now() - inboxAt < 8000) return; inboxAt = Date.now();
-  const r = await dbxApiRaw('files/list_folder', { path: INBOX });
+async function processInbox(signal) {
+  if (Date.now() - inboxAt < CYCLE - 2000) return; inboxAt = Date.now();
+  const r = await dbxApiRaw('files/list_folder', { path: INBOX }, signal);
   if (!r.ok) return; // Ordner gibt es noch nicht
   const files = ((await r.json()).entries || []).filter(e => e['.tag'] === 'file' && /\.txt$/i.test(e.name));
   let n = 0, m = 0;
@@ -579,12 +766,12 @@ function vAreas() {
 let areaOpen = null;
 
 function vLogin() {
-  const code = isStandalone() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
+  const code = codeLogin() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
   return `<div class="screen"><div class="login">
     <img src="apple-touch-icon.png?v=1" alt="" style="width:96px;height:96px;border-radius:22px">
     <h2 style="margin:0;font-size:26px">Einkauf</h2>
     <p class="sub" style="max-width:320px">Die Einkaufsliste liegt in eurer Dropbox. Ohne Verbindung wird nichts angezeigt.</p>
-    <a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px">Verbindung zur Dropbox herstellen</a>
+    <a class="primary" data-act="login" href="${esc(loginHref(!codeLogin()))}" ${codeLogin() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px">Verbindung zur Dropbox herstellen</a>
     ${code ? `<form class="field" data-act="code" style="width:100%;max-width:340px;border:0;padding:0"><label for="code">Nach der Anmeldung zeigt Dropbox einen Code. Kopieren und hier einfügen:</label>
       <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}
     <p class="hint" style="max-width:320px">Tipp: In Safari über Teilen › Zum Home-Bildschirm ablegen, dann über das Symbol öffnen und dort verbinden.</p>
@@ -614,8 +801,8 @@ function vSettings() {
             : 'Meldet euch auf jedem iPhone einmal mit eurem <b>gemeinsamen Dropbox-Konto</b> an. Danach wird die Liste automatisch abgeglichen.'}</div>
           <div class="para" data-status style="display:flex;align-items:center;gap:8px;padding-top:0"></div>
           ${conn ? `<div class="btnrow"><button class="secondary" data-act="refresh">Jetzt abgleichen</button><button class="secondary danger" data-act="logout">Abmelden</button></div>`
-          : `<div class="btnrow"><a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''}>Mit Dropbox anmelden</a></div>
-            ${pendingCode || isStandalone() ? `<form class="field" data-act="code"><label for="code">Code von Dropbox:</label>
+          : `<div class="btnrow"><a class="primary" data-act="login" href="${esc(loginHref(!codeLogin()))}" ${codeLogin() ? 'target="_blank" rel="noopener"' : ''}>Mit Dropbox anmelden</a></div>
+            ${pendingCode || codeLogin() ? `<form class="field" data-act="code"><label for="code">Code von Dropbox:</label>
               <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}`}
         </div>
         ${store.error && conn ? `<p class="hint">Letzter Fehler: ${esc(store.error)}</p>` : ''}
@@ -653,11 +840,37 @@ function vSiri() {
 
 /* ---------- Rendern ---------- */
 let lastRouteKey = '';
+let lastHtml = '', viewDirty = false;
+function viewHtml(r) {
+  return !connected() ? vLogin() : r.v === 'list' ? vList(r.id, r.edit) : r.v === 'item' ? vItem(r.id) : r.v === 'lists' ? vLists()
+    : r.v === 'areas' ? vAreas() : r.v === 'siri' ? vSiri() : r.v === 'settings' ? vSettings() : vHome();
+}
+/* Anzeige nach einem Abgleich: nie unter dem Finger oder beim Tippen austauschen */
+let fingerDown = false;
+function refreshView() {
+  renderStatus();
+  if (fingerDown) { viewDirty = true; return; }
+  const r = route(), html = viewHtml(r);
+  if (html === lastHtml) { viewDirty = false; return; }
+  if (!typing()) { render(); return; }
+  if (document.activeElement.id !== 'addinput' || r.v !== 'list' || r.edit) { viewDirty = true; return; }
+  // Eingabefeld ist offen: nur die Liste darunter erneuern, Feld und Tastatur bleiben
+  const t = document.createElement('template'); t.innerHTML = html;
+  const neu = t.content.firstElementChild, alt = $('#app').firstElementChild;
+  $('.titlerow', alt).replaceWith($('.titlerow', neu)); $('#chips', alt).replaceWith($('#chips', neu));
+  while (alt.lastElementChild !== $('header', alt)) alt.lastElementChild.remove();
+  alt.append(...[...neu.children].slice(1));
+  lastHtml = html; viewDirty = false; renderStatus();
+}
+const flushView = () => setTimeout(() => { if (viewDirty) refreshView(); }, 350); // erst den Klick durchlassen
+document.addEventListener('pointerdown', () => { fingerDown = true; }, true);
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { fingerDown = false; flushView(); }, true));
+document.addEventListener('focusout', flushView);
 function render() {
+  viewDirty = false;
   const r = route(), key = r.v + (r.id || '') + (r.edit ? 'e' : '');
   const sy = key === lastRouteKey ? window.scrollY : 0;
-  const html = !connected() ? vLogin() : r.v === 'list' ? vList(r.id, r.edit) : r.v === 'item' ? vItem(r.id) : r.v === 'lists' ? vLists()
-    : r.v === 'areas' ? vAreas() : r.v === 'siri' ? vSiri() : r.v === 'settings' ? vSettings() : vHome();
+  const html = lastHtml = viewHtml(r);
   $('#app').innerHTML = html;
   renderStatus();
   window.scrollTo(0, sy);
@@ -693,7 +906,7 @@ function addFromInput(listId) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'login') { if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment …'); } return; }
+  if (a === 'login') { if (!rememberLogin(!codeLogin())) { e.preventDefault(); toast('Einen Moment …'); } return; }
   if (['code', 'add', 'addArea', 'addAreaFor'].includes(a) || b.tagName === 'INPUT' || b.tagName === 'FORM') return;
   e.preventDefault();
   switch (a) {
@@ -772,7 +985,7 @@ document.addEventListener('submit', async e => {
   }
   if (a === 'code') {
     const v = f.querySelector('input').value; if (!v.trim()) return;
-    try { await finishLogin(v); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); sync(); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); }
+    try { await finishLogin(v); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); wake(); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); }
   }
 });
 
@@ -870,12 +1083,12 @@ async function boot() {
   if (!connected()) store.status = 'off';
   persist(); view = computeView();
   render();
-  sync(); checkUpdate();
+  wake(); checkUpdate();
 }
 window.addEventListener('hashchange', () => { swipeOpenId = null; if (route().v === 'list') itemBack = ''; delAsk = null; listDel = null; areaDel = null; if (route().v !== 'list') addText = ''; render(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); const r = route(); if (r.v === 'list' && !r.edit) wakeLock(true); } });
-window.addEventListener('online', () => sync());
-setInterval(() => { if (document.visibilityState === 'visible' && connected() && !typing()) sync(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { wake(); checkUpdate(); const r = route(); if (r.v === 'list' && !r.edit) wakeLock(true); }
+  else { stopWatch(); fingerDown = false; sync(); } }); // beim Verlassen noch schnell senden
+window.addEventListener('online', () => wake());
 boot();
 
 /* Bereiche und Listen per Griff verschieben (wie in Rezepte) */
