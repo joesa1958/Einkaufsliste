@@ -37,6 +37,19 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
 - `color`: grau, gruen, petrol, blau, violett, rosa, rot, orange, gelb
 - `main: true`: Hauptliste, dorthin gehen Siri-Einträge
 - Eingang: Datei, deren Name mit `abgehakt` beginnt = Zeilen abhaken; sonst = eintragen (Komma, Zeile, „und“ trennen)
+- `seen`: `{ "<Absender>": <Nummer> }` – letzte eingearbeitete Änderung je Absender; verhindert doppeltes Einarbeiten nach Verbindungsabbruch
 - Nur zurückschreiben, wenn die Datei seit dem Lesen unverändert ist.
+
+## Abgleich (seit v16)
+
+| | bis v15 | ab v16 |
+|---|---|---|
+| Senden nach einer Änderung | nach 0,9 s | nach 0,2 s |
+| Empfangen bei sichtbarer App | alle 20 s ganze Datei laden, beim Tippen gar nicht | wartende Anfrage (`list_folder/longpoll`), laden nur bei echter Änderung; Ersatzweg alle 3 s |
+| Öffnen, Aufwecken, wieder online | laden | hängende Anfragen verwerfen, sofort abgleichen |
+| Siri-Eingang | etwa alle 20 s | etwa alle 20 s |
+
+Testversion: Liegt derselbe Code in einem Ordner `/test/`, nutzt er `einkauf-test.json` und einen eigenen Gerätespeicher.
+Tests: `node --test tests/abgleich.test.mjs`, Messung: `ALT_ORDNER=<Ordner mit v15> node tests/messung.mjs`.
 
 Neue Version: `APP_VERSION` in `app.js`, `version.json` und die `?v=`-Angaben in `index.html` erhöhen.
